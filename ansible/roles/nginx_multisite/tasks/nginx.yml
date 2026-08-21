@@ -3,6 +3,7 @@
   ansible.builtin.package:
     name: nginx
     state: present
+
 - name: Deploy nginx main configuration
   ansible.builtin.template:
     src: nginx.conf.j2
@@ -10,6 +11,7 @@
     mode: "0644"
     backup: true
   notify: Reload nginx
+
 - name: Deploy nginx security configuration
   ansible.builtin.template:
     src: security.conf.j2
@@ -17,6 +19,7 @@
     mode: "0644"
     backup: true
   notify: Reload nginx
+
 - name: Create document root directories for each site
   ansible.builtin.file:
     path: "{{ item_site['value']['document_root'] }}"
@@ -27,6 +30,7 @@
   loop: "{{ nginx_multisite_sites | dict2items }}"
   loop_control:
     loop_var: item_site
+
 - name: Deploy index.html for each site
   ansible.builtin.copy:
     src: "{{ item_site['key'].split('.')[0] }}/index.html"
@@ -38,6 +42,7 @@
   loop: "{{ nginx_multisite_sites | dict2items }}"
   loop_control:
     loop_var: item_site
+
 - name: Enable and start nginx service
   ansible.builtin.service:
     name: nginx

@@ -20,7 +20,7 @@ argument_specs:
           status.cluster.local:
             document_root: /opt/server/status
             ssl_enabled: true
-        description: Dictionary of virtual host sites to configure. Each key is the server name (hostname) and the value is a dict with document_root (str) and
+        description: Dictionary of virtual host sites to configure. Each key is the server name (hostname) and the value is a dict with document_root (str) and 
           ssl_enabled (bool).
       nginx_multisite_ssl_certificate_path:
         type: str
