@@ -1,6 +1,6 @@
+---
 - name: Converge
   hosts: all
-  gather_facts: false
   vars:
     db_username: fastapi
     db_password: fastapi_password
@@ -11,103 +11,58 @@
     fastapi_app_port: 8000
     fastapi_project_name: FastAPI Tutorial
     fastapi_api_version: 1.0.0
+  gather_facts: false
   tasks:
-  - name: Create expected application directories
-    ansible.builtin.file:
-      path: '{{ item }}'
-      state: directory
-      mode: '0755'
-    loop:
-    - /tmp/molecule_test/opt/fastapi-tutorial
-    - /tmp/molecule_test/opt/fastapi-tutorial/venv
-    - /tmp/molecule_test/opt/fastapi-tutorial/venv/bin
-    - /tmp/molecule_test/etc/systemd/system
-  - name: Create .git directory stub
-    ansible.builtin.file:
-      path: /tmp/molecule_test/opt/fastapi-tutorial/.git
-      state: directory
-      mode: '0755'
-  - name: Create git config stub with remote origin
-    ansible.builtin.copy:
-      dest: /tmp/molecule_test/opt/fastapi-tutorial/.git/config
-      mode: '0644'
-      content: "[core]\n    repositoryformatversion = 0\n    filemode = true\n    bare = false\n    logallrefupdates = true\n[remote \"origin\"]\n    url = https://github.com/dibanez/fastapi_tutorial.git\n
-        \   fetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n    remote = origin\n    merge = refs/heads/main\n"
-  - name: Create venv/bin stub executables
-    ansible.builtin.copy:
-      dest: '{{ item.path }}'
-      mode: '0755'
-      content: '{{ item.content }}'
-    loop:
-    - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/python
-      content: '#!/bin/sh
+    - name: Create expected application directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /tmp/molecule_test/opt/fastapi-tutorial
+        - /tmp/molecule_test/opt/fastapi-tutorial/venv
+        - /tmp/molecule_test/opt/fastapi-tutorial/venv/bin
+        - /tmp/molecule_test/etc/systemd/system
 
-        echo "Python 3.10.0"
+    - name: Create .git directory stub
+      ansible.builtin.file:
+        path: /tmp/molecule_test/opt/fastapi-tutorial/.git
+        state: directory
+        mode: "0755"
 
-        '
-    - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/python3
-      content: '#!/bin/sh
+    - name: Create git config stub with remote origin
+      ansible.builtin.copy:
+        dest: /tmp/molecule_test/opt/fastapi-tutorial/.git/config
+        mode: "0644"
+        content: "[core]\n    repositoryformatversion = 0\n    filemode = true\n    bare = false\n    logallrefupdates = true\n[remote \"origin\"]\n    url = https://github.com/dibanez/fastapi_tutorial.git\n\
+          \    fetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n    remote = origin\n    merge = refs/heads/main\n"
 
-        echo "Python 3.10.0"
+    - name: Create venv/bin stub executables
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        mode: "0755"
+        content: "{{ item.content }}"
+      loop:
+        - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/python
+          content: "#!/bin/sh\necho \"Python 3.10.0\"\n"
+        - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/python3
+          content: "#!/bin/sh\necho \"Python 3.10.0\"\n"
+        - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/uvicorn
+          content: "#!/bin/sh\necho \"uvicorn 0.23.0\"\n"
+        - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/pip
+          content: "#!/bin/sh\necho \"pip 23.0.0\"\n"
+        - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/activate
+          content: "# This file must be used with \"source bin/activate\" *from bash*\nexport VIRTUAL_ENV=\"/tmp/molecule_test/opt/fastapi-tutorial/venv\"\n"
 
-        '
-    - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/uvicorn
-      content: '#!/bin/sh
+    - name: Create .env configuration file
+      ansible.builtin.copy:
+        dest: /tmp/molecule_test/opt/fastapi-tutorial/.env
+        mode: "0644"
+        content: "PROJECT_NAME=\"{{ fastapi_project_name }}\"\nAPI_VERSION={{ fastapi_api_version }}\nDATABASE_URL={{ database_url }}\n"
 
-        echo "uvicorn 0.23.0"
-
-        '
-    - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/pip
-      content: '#!/bin/sh
-
-        echo "pip 23.0.0"
-
-        '
-    - path: /tmp/molecule_test/opt/fastapi-tutorial/venv/bin/activate
-      content: '# This file must be used with "source bin/activate" *from bash*
-
-        export VIRTUAL_ENV="/tmp/molecule_test/opt/fastapi-tutorial/venv"
-
-        '
-  - name: Create .env configuration file
-    ansible.builtin.copy:
-      dest: /tmp/molecule_test/opt/fastapi-tutorial/.env
-      mode: '0644'
-      content: 'PROJECT_NAME="{{ fastapi_project_name }}"
-
-        API_VERSION={{ fastapi_api_version }}
-
-        DATABASE_URL={{ database_url }}
-
-        '
-  - name: Create systemd service file
-    ansible.builtin.copy:
-      dest: /tmp/molecule_test/etc/systemd/system/fastapi-tutorial.service
-      mode: '0644'
-      content: '[Unit]
-
-        Description=FastAPI Tutorial Service
-
-        After=network.target postgresql.service
-
-
-        [Service]
-
-        Type=simple
-
-        User=root
-
-        WorkingDirectory={{ fastapi_app_dir }}
-
-        Environment="PATH={{ fastapi_app_dir }}/venv/bin"
-
-        ExecStart={{ fastapi_app_dir }}/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port {{ fastapi_app_port }}
-
-        Restart=always
-
-
-        [Install]
-
-        WantedBy=multi-user.target
-
-        '
+    - name: Create systemd service file
+      ansible.builtin.copy:
+        dest: /tmp/molecule_test/etc/systemd/system/fastapi-tutorial.service
+        mode: "0644"
+        content: "[Unit]\nDescription=FastAPI Tutorial Service\nAfter=network.target postgresql.service\n\n[Service]\nType=simple\nUser=root\nWorkingDirectory={{ fastapi_app_dir }}\nEnvironment=\"PATH={{ fastapi_app_dir }}/venv/bin\"\nExecStart={{ fastapi_app_dir }}/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port
+          {{ fastapi_app_port }}\nRestart=always\n\n[Install]\nWantedBy=multi-user.target\n"
