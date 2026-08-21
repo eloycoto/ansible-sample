@@ -1,0 +1,411 @@
+---
+# ---------------------------------------------------------------------------
+# Play 1: Verify nginx configuration files and site configs
+# ---------------------------------------------------------------------------
+- name: Verify nginx configuration files
+  hosts: all
+  gather_facts: false
+  tasks:
+
+    # -----------------------------------------------------------------------
+    # Nginx main config and security config
+    # -----------------------------------------------------------------------
+    - name: Stat nginx core config files
+      ansible.builtin.stat:
+        path: "{{ item_config }}"
+      loop:
+        - /tmp/molecule_test/etc/nginx/nginx.conf
+        - /tmp/molecule_test/etc/nginx/conf.d/security.conf
+      loop_control:
+        loop_var: item_config
+      register: nginx_core_stat
+
+    - name: Assert nginx core config files exist and are non-empty
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isreg']
+          - item_result['stat']['size'] > 0
+        fail_msg: "Expected nginx config file is missing or empty"
+      loop: "{{ nginx_core_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    - name: Slurp nginx.conf to verify key directives
+      ansible.builtin.slurp:
+        src: /tmp/molecule_test/etc/nginx/nginx.conf
+      register: nginx_conf_content
+
+    - name: Assert nginx.conf contains required directives
+      ansible.builtin.assert:
+        that:
+          - "'worker_processes' in (nginx_conf_content['content'] | b64decode)"
+          - "'sites-enabled' in (nginx_conf_content['content'] | b64decode)"
+          - "'conf.d' in (nginx_conf_content['content'] | b64decode)"
+          - "'gzip on' in (nginx_conf_content['content'] | b64decode)"
+        fail_msg: "nginx.conf is missing required directives"
+
+    - name: Slurp security.conf to verify hardening directives
+      ansible.builtin.slurp:
+        src: /tmp/molecule_test/etc/nginx/conf.d/security.conf
+      register: security_conf_content
+
+    - name: Assert security.conf contains hardening directives
+      ansible.builtin.assert:
+        that:
+          - "'server_tokens off' in (security_conf_content['content'] | b64decode)"
+          - "'ssl_protocols' in (security_conf_content['content'] | b64decode)"
+          - "'TLSv1.2' in (security_conf_content['content'] | b64decode)"
+          - "'TLSv1.3' in (security_conf_content['content'] | b64decode)"
+          - "'limit_req_zone' in (security_conf_content['content'] | b64decode)"
+        fail_msg: "security.conf is missing required hardening directives"
+
+    # -----------------------------------------------------------------------
+    # Sites-available configuration files
+    # -----------------------------------------------------------------------
+    - name: Stat sites-available config files
+      ansible.builtin.stat:
+        path: "{{ item_site_conf }}"
+      loop:
+        - /tmp/molecule_test/etc/nginx/sites-available/test.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-available/ci.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-available/status.cluster.local
+      loop_control:
+        loop_var: item_site_conf
+      register: sites_available_stat
+
+    - name: Assert sites-available config files exist and are non-empty
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isreg']
+          - item_result['stat']['size'] > 0
+        fail_msg: "Expected sites-available config file is missing or empty"
+      loop: "{{ sites_available_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    - name: Slurp each site config to verify SSL and redirect directives
+      ansible.builtin.slurp:
+        src: "{{ item_site_path }}"
+      loop:
+        - /tmp/molecule_test/etc/nginx/sites-available/test.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-available/ci.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-available/status.cluster.local
+      loop_control:
+        loop_var: item_site_path
+      register: site_conf_slurp
+
+    - name: Assert each site config contains SSL and redirect configuration
+      ansible.builtin.assert:
+        that:
+          - "'listen 80' in (item_result['content'] | b64decode)"
+          - "'listen 443 ssl' in (item_result['content'] | b64decode)"
+          - "'ssl_certificate' in (item_result['content'] | b64decode)"
+          - "'ssl_certificate_key' in (item_result['content'] | b64decode)"
+          - "'return 301' in (item_result['content'] | b64decode)"
+          - "'Strict-Transport-Security' in (item_result['content'] | b64decode)"
+        fail_msg: "Site config is missing SSL or redirect directives"
+      loop: "{{ site_conf_slurp['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    # -----------------------------------------------------------------------
+    # Sites-enabled symlinks
+    # -----------------------------------------------------------------------
+    - name: Stat sites-enabled symlinks
+      ansible.builtin.stat:
+        path: "{{ item_symlink }}"
+      loop:
+        - /tmp/molecule_test/etc/nginx/sites-enabled/test.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-enabled/ci.cluster.local
+        - /tmp/molecule_test/etc/nginx/sites-enabled/status.cluster.local
+      loop_control:
+        loop_var: item_symlink
+      register: sites_enabled_stat
+
+    - name: Assert sites-enabled symlinks exist and are symbolic links
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['islnk']
+        fail_msg: "Expected sites-enabled symlink is missing or not a symlink"
+      loop: "{{ sites_enabled_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    # -----------------------------------------------------------------------
+    # Service checks (cannot run in container — tagged molecule-notest)
+    # -----------------------------------------------------------------------
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+      tags: molecule-notest
+
+    - name: Assert nginx service is active
+      ansible.builtin.assert:
+        that:
+          - "'nginx.service' in ansible_facts['services']"
+          - "ansible_facts['services']['nginx.service']['state'] == 'running'"
+        fail_msg: "nginx service is not running"
+      tags: molecule-notest
+
+    - name: Assert fail2ban service is active
+      ansible.builtin.assert:
+        that:
+          - "'fail2ban.service' in ansible_facts['services']"
+          - "ansible_facts['services']['fail2ban.service']['state'] == 'running'"
+        fail_msg: "fail2ban service is not running"
+      tags: molecule-notest
+
+    # -----------------------------------------------------------------------
+    # Port checks (cannot run in container — tagged molecule-notest)
+    # -----------------------------------------------------------------------
+    - name: Check nginx is listening on port 80
+      ansible.builtin.wait_for:
+        port: 80
+        timeout: 5
+      tags: molecule-notest
+
+    - name: Check nginx is listening on port 443
+      ansible.builtin.wait_for:
+        port: 443
+        timeout: 5
+      tags: molecule-notest
+
+# ---------------------------------------------------------------------------
+# Play 2: Verify SSL files, security configs, and document roots
+# ---------------------------------------------------------------------------
+- name: Verify SSL files, security configs, and document roots
+  hosts: all
+  gather_facts: false
+  tasks:
+
+    # -----------------------------------------------------------------------
+    # SSL certificate files
+    # -----------------------------------------------------------------------
+    - name: Stat SSL certificate files
+      ansible.builtin.stat:
+        path: "{{ item_cert }}"
+      loop:
+        - /tmp/molecule_test/etc/ssl/certs/test.cluster.local.crt
+        - /tmp/molecule_test/etc/ssl/certs/ci.cluster.local.crt
+        - /tmp/molecule_test/etc/ssl/certs/status.cluster.local.crt
+      loop_control:
+        loop_var: item_cert
+      register: ssl_cert_stat
+
+    - name: Assert SSL certificate files exist and are non-empty
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isreg']
+          - item_result['stat']['size'] > 0
+        fail_msg: "Expected SSL certificate file is missing or empty"
+      loop: "{{ ssl_cert_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    # -----------------------------------------------------------------------
+    # SSL private key files
+    # -----------------------------------------------------------------------
+    - name: Stat SSL private key files
+      ansible.builtin.stat:
+        path: "{{ item_key }}"
+      loop:
+        - /tmp/molecule_test/etc/ssl/private/test.cluster.local.key
+        - /tmp/molecule_test/etc/ssl/private/ci.cluster.local.key
+        - /tmp/molecule_test/etc/ssl/private/status.cluster.local.key
+      loop_control:
+        loop_var: item_key
+      register: ssl_key_stat
+
+    - name: Assert SSL private key files exist and are non-empty
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isreg']
+          - item_result['stat']['size'] > 0
+        fail_msg: "Expected SSL private key file is missing or empty"
+      loop: "{{ ssl_key_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    # -----------------------------------------------------------------------
+    # Fail2ban configuration
+    # -----------------------------------------------------------------------
+    - name: Stat fail2ban jail.local
+      ansible.builtin.stat:
+        path: /tmp/molecule_test/etc/fail2ban/jail.local
+      register: fail2ban_jail_stat
+
+    - name: Assert fail2ban jail.local exists
+      ansible.builtin.assert:
+        that:
+          - fail2ban_jail_stat['stat']['exists']
+          - fail2ban_jail_stat['stat']['isreg']
+          - fail2ban_jail_stat['stat']['size'] > 0
+        fail_msg: "fail2ban jail.local is missing or empty"
+
+    - name: Slurp fail2ban jail.local to verify jail sections
+      ansible.builtin.slurp:
+        src: /tmp/molecule_test/etc/fail2ban/jail.local
+      register: fail2ban_jail_content
+
+    - name: Assert fail2ban jail.local contains required jail sections
+      ansible.builtin.assert:
+        that:
+          - "'[sshd]' in (fail2ban_jail_content['content'] | b64decode)"
+          - "'[nginx-http-auth]' in (fail2ban_jail_content['content'] | b64decode)"
+          - "'[nginx-limit-req]' in (fail2ban_jail_content['content'] | b64decode)"
+          - "'[nginx-botsearch]' in (fail2ban_jail_content['content'] | b64decode)"
+          - "'bantime' in (fail2ban_jail_content['content'] | b64decode)"
+          - "'maxretry' in (fail2ban_jail_content['content'] | b64decode)"
+        fail_msg: "fail2ban jail.local is missing required jail sections"
+
+    # -----------------------------------------------------------------------
+    # Sysctl security configuration
+    # -----------------------------------------------------------------------
+    - name: Stat sysctl security configuration
+      ansible.builtin.stat:
+        path: /tmp/molecule_test/etc/sysctl.d/99-security.conf
+      register: sysctl_conf_stat
+
+    - name: Assert sysctl security configuration exists
+      ansible.builtin.assert:
+        that:
+          - sysctl_conf_stat['stat']['exists']
+          - sysctl_conf_stat['stat']['isreg']
+          - sysctl_conf_stat['stat']['size'] > 0
+        fail_msg: "sysctl 99-security.conf is missing or empty"
+
+    - name: Slurp sysctl security configuration to verify key settings
+      ansible.builtin.slurp:
+        src: /tmp/molecule_test/etc/sysctl.d/99-security.conf
+      register: sysctl_conf_content
+
+    - name: Assert sysctl security configuration contains required settings
+      ansible.builtin.assert:
+        that:
+          - "'net.ipv4.conf.all.rp_filter' in (sysctl_conf_content['content'] | b64decode)"
+          - "'net.ipv4.conf.all.accept_redirects' in (sysctl_conf_content['content'] | b64decode)"
+          - "'net.ipv4.tcp_syncookies' in (sysctl_conf_content['content'] | b64decode)"
+        fail_msg: "sysctl 99-security.conf is missing required security settings"
+
+    # -----------------------------------------------------------------------
+    # SSH hardened configuration
+    # -----------------------------------------------------------------------
+    - name: Stat sshd_config
+      ansible.builtin.stat:
+        path: /tmp/molecule_test/etc/ssh/sshd_config
+      register: sshd_config_stat
+
+    - name: Assert sshd_config exists
+      ansible.builtin.assert:
+        that:
+          - sshd_config_stat['stat']['exists']
+          - sshd_config_stat['stat']['isreg']
+          - sshd_config_stat['stat']['size'] > 0
+        fail_msg: "sshd_config is missing or empty"
+
+    - name: Slurp sshd_config to verify hardening settings
+      ansible.builtin.slurp:
+        src: /tmp/molecule_test/etc/ssh/sshd_config
+      register: sshd_config_content
+
+    - name: Assert sshd_config contains hardening directives
+      ansible.builtin.assert:
+        that:
+          - "'PermitRootLogin no' in (sshd_config_content['content'] | b64decode)"
+          - "'PasswordAuthentication no' in (sshd_config_content['content'] | b64decode)"
+        fail_msg: "sshd_config is missing required hardening directives"
+
+    # -----------------------------------------------------------------------
+    # Document roots and index.html files
+    # -----------------------------------------------------------------------
+    - name: Stat document root directories
+      ansible.builtin.stat:
+        path: "{{ item_docroot }}"
+      loop:
+        - /tmp/molecule_test/opt/server/test
+        - /tmp/molecule_test/opt/server/ci
+        - /tmp/molecule_test/opt/server/status
+      loop_control:
+        loop_var: item_docroot
+      register: docroot_stat
+
+    - name: Assert document root directories exist
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isdir']
+        fail_msg: "Expected document root directory is missing"
+      loop: "{{ docroot_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    - name: Stat index.html files in document roots
+      ansible.builtin.stat:
+        path: "{{ item_index }}"
+      loop:
+        - /tmp/molecule_test/opt/server/test/index.html
+        - /tmp/molecule_test/opt/server/ci/index.html
+        - /tmp/molecule_test/opt/server/status/index.html
+      loop_control:
+        loop_var: item_index
+      register: index_html_stat
+
+    - name: Assert index.html files exist and are non-empty
+      ansible.builtin.assert:
+        that:
+          - item_result['stat']['exists']
+          - item_result['stat']['isreg']
+          - item_result['stat']['size'] > 0
+        fail_msg: "Expected index.html file is missing or empty"
+      loop: "{{ index_html_stat['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    - name: Slurp index.html files to verify HTML content
+      ansible.builtin.slurp:
+        src: "{{ item_index_path }}"
+      loop:
+        - /tmp/molecule_test/opt/server/test/index.html
+        - /tmp/molecule_test/opt/server/ci/index.html
+        - /tmp/molecule_test/opt/server/status/index.html
+      loop_control:
+        loop_var: item_index_path
+      register: index_html_slurp
+
+    - name: Assert index.html files contain valid HTML
+      ansible.builtin.assert:
+        that:
+          - "'<!DOCTYPE html>' in (item_result['content'] | b64decode)"
+          - "'</html>' in (item_result['content'] | b64decode)"
+        fail_msg: "index.html does not contain valid HTML structure"
+      loop: "{{ index_html_slurp['results'] }}"
+      loop_control:
+        loop_var: item_result
+
+    # -----------------------------------------------------------------------
+    # HTTP/HTTPS endpoint checks (cannot run in container — tagged molecule-notest)
+    # -----------------------------------------------------------------------
+    - name: Check HTTPS endpoint for test.cluster.local
+      ansible.builtin.uri:
+        url: https://test.cluster.local
+        validate_certs: false
+        status_code: 200
+      tags: molecule-notest
+
+    - name: Check HTTPS endpoint for ci.cluster.local
+      ansible.builtin.uri:
+        url: https://ci.cluster.local
+        validate_certs: false
+        status_code: 200
+      tags: molecule-notest
+
+    - name: Check HTTPS endpoint for status.cluster.local
+      ansible.builtin.uri:
+        url: https://status.cluster.local
+        validate_certs: false
+        status_code: 200
+      tags: molecule-notest

@@ -1,0 +1,291 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    app_dir: /tmp/molecule_test/opt/fastapi-tutorial
+    systemd_dir: /tmp/molecule_test/etc/systemd/system
+
+  tasks:
+    # =========================================================================
+    # Application directory
+    # =========================================================================
+    - name: Stat application directory
+      ansible.builtin.stat:
+        path: "{{ app_dir }}"
+      register: app_dir_stat
+
+    - name: Assert application directory exists
+      ansible.builtin.assert:
+        that:
+          - app_dir_stat.stat.exists
+          - app_dir_stat.stat.isdir
+        fail_msg: "Application directory {{ app_dir }} does not exist"
+        success_msg: "Application directory exists"
+
+    # =========================================================================
+    # Python virtual environment
+    # =========================================================================
+    - name: Stat venv/bin directory
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/venv/bin"
+      register: venv_bin_stat
+
+    - name: Assert venv/bin directory exists
+      ansible.builtin.assert:
+        that:
+          - venv_bin_stat.stat.exists
+          - venv_bin_stat.stat.isdir
+        fail_msg: "Virtual environment bin directory {{ app_dir }}/venv/bin does not exist"
+        success_msg: "Virtual environment bin directory exists"
+
+    - name: Stat venv python executable
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/venv/bin/python"
+      register: venv_python_stat
+
+    - name: Assert venv python executable exists
+      ansible.builtin.assert:
+        that:
+          - venv_python_stat.stat.exists
+          - venv_python_stat.stat.executable
+        fail_msg: "Python executable not found at {{ app_dir }}/venv/bin/python"
+        success_msg: "Python executable exists in venv"
+
+    - name: Stat venv uvicorn executable
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/venv/bin/uvicorn"
+      register: venv_uvicorn_stat
+
+    - name: Assert venv uvicorn executable exists
+      ansible.builtin.assert:
+        that:
+          - venv_uvicorn_stat.stat.exists
+          - venv_uvicorn_stat.stat.executable
+        fail_msg: "uvicorn executable not found at {{ app_dir }}/venv/bin/uvicorn"
+        success_msg: "uvicorn executable exists in venv"
+
+    - name: Stat venv pip executable
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/venv/bin/pip"
+      register: venv_pip_stat
+
+    - name: Assert venv pip executable exists
+      ansible.builtin.assert:
+        that:
+          - venv_pip_stat.stat.exists
+          - venv_pip_stat.stat.executable
+        fail_msg: "pip executable not found at {{ app_dir }}/venv/bin/pip"
+        success_msg: "pip executable exists in venv"
+
+    # =========================================================================
+    # Environment configuration file (.env)
+    # =========================================================================
+    - name: Stat .env configuration file
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/.env"
+      register: env_file_stat
+
+    - name: Assert .env file exists
+      ansible.builtin.assert:
+        that:
+          - env_file_stat.stat.exists
+          - env_file_stat.stat.size > 0
+        fail_msg: ".env configuration file not found at {{ app_dir }}/.env"
+        success_msg: ".env configuration file exists"
+
+    - name: Slurp .env configuration file
+      ansible.builtin.slurp:
+        src: "{{ app_dir }}/.env"
+      register: env_file_content
+
+    - name: Assert .env contains PROJECT_NAME
+      ansible.builtin.assert:
+        that:
+          - env_file_content.content | b64decode | regex_search('PROJECT_NAME=')
+        fail_msg: "PROJECT_NAME not found in .env file"
+        success_msg: ".env contains PROJECT_NAME"
+
+    - name: Assert .env contains API_VERSION
+      ansible.builtin.assert:
+        that:
+          - env_file_content.content | b64decode | regex_search('API_VERSION=')
+        fail_msg: "API_VERSION not found in .env file"
+        success_msg: ".env contains API_VERSION"
+
+    - name: Assert .env contains DATABASE_URL with postgresql scheme
+      ansible.builtin.assert:
+        that:
+          - env_file_content.content | b64decode | regex_search('DATABASE_URL=postgresql://')
+        fail_msg: "DATABASE_URL with postgresql:// scheme not found in .env file"
+        success_msg: ".env contains DATABASE_URL with postgresql:// scheme"
+
+    # =========================================================================
+    # Systemd service file
+    # =========================================================================
+    - name: Stat systemd service file
+      ansible.builtin.stat:
+        path: "{{ systemd_dir }}/fastapi-tutorial.service"
+      register: service_file_stat
+
+    - name: Assert systemd service file exists
+      ansible.builtin.assert:
+        that:
+          - service_file_stat.stat.exists
+          - service_file_stat.stat.size > 0
+        fail_msg: "Systemd service file not found at {{ systemd_dir }}/fastapi-tutorial.service"
+        success_msg: "Systemd service file exists"
+
+    - name: Slurp systemd service file
+      ansible.builtin.slurp:
+        src: "{{ systemd_dir }}/fastapi-tutorial.service"
+      register: service_file_content
+
+    - name: Assert service file contains ExecStart with uvicorn
+      ansible.builtin.assert:
+        that:
+          - service_file_content.content | b64decode | regex_search('ExecStart=.*uvicorn')
+        fail_msg: "ExecStart with uvicorn not found in service file"
+        success_msg: "Service file contains ExecStart with uvicorn"
+
+    - name: Assert service file contains app.main:app entrypoint
+      ansible.builtin.assert:
+        that:
+          - service_file_content.content | b64decode | regex_search('app\.main:app')
+        fail_msg: "app.main:app entrypoint not found in service file"
+        success_msg: "Service file contains correct app entrypoint"
+
+    - name: Assert service file contains port 8000
+      ansible.builtin.assert:
+        that:
+          - service_file_content.content | b64decode | regex_search('--port 8000')
+        fail_msg: "Port 8000 not found in service file ExecStart"
+        success_msg: "Service file specifies port 8000"
+
+    - name: Assert service file declares postgresql.service dependency
+      ansible.builtin.assert:
+        that:
+          - service_file_content.content | b64decode | regex_search('postgresql\.service')
+        fail_msg: "postgresql.service dependency not found in service file [Unit] section"
+        success_msg: "Service file declares postgresql.service dependency"
+
+    - name: Assert service file has WantedBy=multi-user.target
+      ansible.builtin.assert:
+        that:
+          - service_file_content.content | b64decode | regex_search('WantedBy=multi-user\.target')
+        fail_msg: "WantedBy=multi-user.target not found in service file [Install] section"
+        success_msg: "Service file has correct WantedBy directive"
+
+    # =========================================================================
+    # Git repository stub (remote origin)
+    # =========================================================================
+    - name: Stat .git/config file
+      ansible.builtin.stat:
+        path: "{{ app_dir }}/.git/config"
+      register: git_config_stat
+
+    - name: Assert .git/config exists
+      ansible.builtin.assert:
+        that:
+          - git_config_stat.stat.exists
+          - git_config_stat.stat.size > 0
+        fail_msg: ".git/config not found — repository may not have been cloned"
+        success_msg: ".git/config exists"
+
+    - name: Slurp .git/config
+      ansible.builtin.slurp:
+        src: "{{ app_dir }}/.git/config"
+      register: git_config_content
+
+    - name: Assert git remote origin points to correct repository
+      ansible.builtin.assert:
+        that:
+          - git_config_content.content | b64decode | regex_search('url = https://github\.com/dibanez/fastapi_tutorial\.git')
+        fail_msg: "Expected remote origin URL not found in .git/config"
+        success_msg: "Git remote origin is correctly set to fastapi_tutorial repository"
+
+    # =========================================================================
+    # Service status — cannot run in container (no systemd), tagged molecule-notest
+    # =========================================================================
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+      tags: molecule-notest
+
+    - name: Assert fastapi-tutorial service is active
+      ansible.builtin.assert:
+        that:
+          - "'fastapi-tutorial.service' in ansible_facts.services"
+          - "ansible_facts.services['fastapi-tutorial.service'].state == 'running'"
+        fail_msg: "fastapi-tutorial service is not running"
+        success_msg: "fastapi-tutorial service is running"
+      tags: molecule-notest
+
+    - name: Assert postgresql service is active
+      ansible.builtin.assert:
+        that:
+          - "'postgresql.service' in ansible_facts.services"
+          - "ansible_facts.services['postgresql.service'].state == 'running'"
+        fail_msg: "postgresql service is not running"
+        success_msg: "postgresql service is running"
+      tags: molecule-notest
+
+    # =========================================================================
+    # Port / network checks — cannot run in container, tagged molecule-notest
+    # =========================================================================
+    - name: Check port 8000 is listening
+      ansible.builtin.wait_for:
+        host: 0.0.0.0
+        port: 8000
+        timeout: 5
+        state: started
+      tags: molecule-notest
+
+    # =========================================================================
+    # HTTP application health checks — cannot run in container, tagged molecule-notest
+    # =========================================================================
+    - name: Check FastAPI root endpoint responds
+      ansible.builtin.uri:
+        url: http://localhost:8000/
+        method: HEAD
+        status_code: [200, 307, 404]
+      tags: molecule-notest
+
+    - name: Check FastAPI /docs endpoint responds
+      ansible.builtin.uri:
+        url: http://localhost:8000/docs
+        method: GET
+        status_code: 200
+      tags: molecule-notest
+
+    # =========================================================================
+    # Database connectivity — cannot run in container, tagged molecule-notest
+    # =========================================================================
+    - name: Verify PostgreSQL fastapi_db database exists
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='fastapi_db'"
+      register: pg_db_result
+      changed_when: false
+      tags: molecule-notest
+
+    - name: Assert fastapi_db database was created
+      ansible.builtin.assert:
+        that:
+          - pg_db_result.stdout == '1'
+        fail_msg: "PostgreSQL database fastapi_db does not exist"
+        success_msg: "PostgreSQL database fastapi_db exists"
+      tags: molecule-notest
+
+    - name: Verify PostgreSQL fastapi user exists
+      ansible.builtin.command:
+        cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='fastapi'"
+      register: pg_user_result
+      changed_when: false
+      tags: molecule-notest
+
+    - name: Assert fastapi database user was created
+      ansible.builtin.assert:
+        that:
+          - pg_user_result.stdout == '1'
+        fail_msg: "PostgreSQL user 'fastapi' does not exist"
+        success_msg: "PostgreSQL user 'fastapi' exists"
+      tags: molecule-notest

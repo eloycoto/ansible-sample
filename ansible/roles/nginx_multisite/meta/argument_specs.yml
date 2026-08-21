@@ -1,0 +1,54 @@
+---
+argument_specs:
+  main:
+    short_description: Configure nginx with multiple SSL-enabled virtual hosts and security hardening
+    description:
+      - Installs and configures nginx as a web server with multiple virtual hosts.
+      - Each site can have SSL enabled with self-signed certificates generated automatically.
+      - Includes security hardening with fail2ban, UFW firewall, SSH hardening, and sysctl settings.
+    options:
+      nginx_multisite_sites:
+        type: dict
+        required: false
+        default:
+          test.cluster.local:
+            document_root: /opt/server/test
+            ssl_enabled: true
+          ci.cluster.local:
+            document_root: /opt/server/ci
+            ssl_enabled: true
+          status.cluster.local:
+            document_root: /opt/server/status
+            ssl_enabled: true
+        description: Dictionary of virtual host sites to configure. Each key is the server name (hostname) and the value is a dict with document_root (str) and
+          ssl_enabled (bool).
+      nginx_multisite_ssl_certificate_path:
+        type: str
+        required: false
+        default: /etc/ssl/certs
+        description: Directory path where SSL certificates (.crt files) are stored.
+      nginx_multisite_ssl_private_key_path:
+        type: str
+        required: false
+        default: /etc/ssl/private
+        description: Directory path where SSL private keys (.key files) are stored.
+      nginx_multisite_security_fail2ban_enabled:
+        type: bool
+        required: false
+        default: true
+        description: Whether to install and enable fail2ban intrusion prevention.
+      nginx_multisite_security_ufw_enabled:
+        type: bool
+        required: false
+        default: true
+        description: Whether to configure UFW firewall rules (allow SSH, HTTP, HTTPS; default deny).
+      nginx_multisite_security_ssh_disable_root:
+        type: bool
+        required: false
+        default: true
+        description: Whether to disable SSH root login in sshd_config.
+      nginx_multisite_security_ssh_password_auth:
+        type: bool
+        required: false
+        default: false
+        description: Whether to allow SSH password authentication. Set to false to disable password authentication and require key-based authentication.
