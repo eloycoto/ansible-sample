@@ -1,0 +1,13 @@
+---
+# See: https://ansible.readthedocs.io/projects/lint/configuring/
+exclude_paths:
+  - .cache/
+  - .git/
+  - .github/
+  - molecule/
+
+use_default_rules: true
+
+# Uncomment/adjust as your roles require, e.g. to skip specific rules:
+# skip_list:
+#   - yaml[line-length]

@@ -1,0 +1,40 @@
+{
+  "name": "ansible-sample",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bullseye",
+
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": false,
+      "upgradePackages": true
+    }
+  },
+
+  "postCreateCommand": "pip install --user --upgrade pip ansible ansible-core ansible-lint yamllint molecule && (test -f ansible/requirements.yml && ansible-galaxy collection install -r ansible/requirements.yml || true)",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "redhat.ansible",
+        "redhat.vscode-yaml",
+        "ms-python.python"
+      ],
+      "settings": {
+        "ansible.python.interpreterPath": "/usr/local/bin/python3",
+        "ansible.validation.lint.enabled": true,
+        "ansible.validation.lint.path": "ansible-lint",
+        "yaml.schemas": {
+          "https://raw.githubusercontent.com/ansible/ansible-lint/main/src/ansiblelint/schemas/ansible.json": [
+            "ansible/**/*.yml",
+            "ansible/**/*.yaml"
+          ]
+        },
+        "files.associations": {
+          "**/ansible/**/*.yml": "ansible",
+          "**/ansible/**/*.yaml": "ansible"
+        }
+      }
+    }
+  },
+
+  "remoteUser": "vscode"
+}

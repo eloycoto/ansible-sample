@@ -1,0 +1,87 @@
+schemaVersion: 2.2.2
+metadata:
+  name: ansible-sample
+  displayName: Ansible Sample
+  description: Ansible project workspace with ansible-lint and related tooling, opened in VS Code (Dev Spaces / Eclipse Che / Codespaces-compatible).
+  language: yaml
+  tags:
+    - Ansible
+    - YAML
+    - VS Code
+
+components:
+  # Main development container with Python, Ansible, ansible-lint and friends pre-installed.
+  - name: tools
+    container:
+      image: quay.io/devfile/universal-developer-image:latest
+      memoryLimit: 2Gi
+      memoryRequest: 512Mi
+      cpuLimit: 2
+      cpuRequest: 250m
+      mountSources: true
+      env:
+        - name: ANSIBLE_FORCE_COLOR
+          value: "1"
+      endpoints:
+        - name: vscode
+          targetPort: 3100
+          exposure: public
+          protocol: https
+
+  # Persist pip/ansible-galaxy caches between restarts (optional but nice to have).
+  - name: pip-cache
+    volume:
+      size: 512Mi
+
+commands:
+  # Runs automatically the first time the workspace is created.
+  - id: install-tools
+    exec:
+      component: tools
+      commandLine: |
+        pip install --user --upgrade pip \
+          ansible \
+          ansible-lint \
+          ansible-core \
+          yamllint \
+          molecule
+        ansible-galaxy collection install -r ansible/requirements.yml || true
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: build
+        isDefault: true
+
+  # Convenience command to lint the whole ansible/ tree.
+  - id: ansible-lint
+    exec:
+      component: tools
+      commandLine: ansible-lint ansible/
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: test
+        isDefault: true
+
+  # Convenience command to run yamllint.
+  - id: yamllint
+    exec:
+      component: tools
+      commandLine: yamllint ansible/
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: test
+
+  # Opens VS Code in the browser.
+  - id: open-vscode
+    exec:
+      component: tools
+      commandLine: nohup code-server --bind-addr 0.0.0.0:3100 --auth none ${PROJECT_SOURCE} > /tmp/vscode.log 2>&1 &
+      workingDir: ${PROJECT_SOURCE}
+      group:
+        kind: run
+        isDefault: true
+      hotReloadCapable: true
+
+events:
+  postStart:
+    - install-tools
+  postStop: []
